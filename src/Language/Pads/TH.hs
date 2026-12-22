@@ -1,4 +1,4 @@
-{-# LANGUAGE TemplateHaskell, MagicHash #-}
+{-# LANGUAGE TemplateHaskell #-}
 {-# OPTIONS_GHC -Wall #-}
 {-# OPTIONS_HADDOCK prune #-}
 {-|
@@ -18,7 +18,6 @@ import Language.Haskell.TH as TH
 import Language.Haskell.TH.Syntax
 import Control.Monad
 import Data.Char
-import GHC.Exts
 
 typeAnnotate :: Maybe TH.Pat -> Maybe (TH.Pat, TH.Type)
 typeAnnotate Nothing = Nothing
@@ -55,11 +54,30 @@ arrowTy ty1 ty2 = (ArrowT `AppT` ty1) `AppT` ty2
 
 mkListT, mkTupleT :: [Type] -> Type
 mkListT ts = foldl AppT ListT ts
-mkTupleT ts = foldl AppT (TupleT (length ts)) ts
+mkTupleT [t] = t
+mkTupleT ts  = foldl AppT (TupleT (length ts)) ts
+
+-- | Tuple expressions and patterns. A list of one gives the element itself:
+-- since GHC 8.10 a 'TupE' or 'TupP' of one element means the type @Solo@.
+mkTupE :: [Exp] -> Exp
+mkTupE [e] = e
+mkTupE es  = TupE (map Just es)
+
+mkTupP :: [Pat] -> Pat
+mkTupP [p] = p
+mkTupP ps  = TupP ps
+
+-- | A type variable of a type, data or newtype declaration.
+declTV :: Name -> TyVarBndr BndrVis
+declTV n = PlainTV n BndrReq
+
+-- | A type variable bound by a @forall@.
+forallTV :: Name -> TyVarBndr Specificity
+forallTV n = PlainTV n SpecifiedSpec
 
 listTH, tupleTH :: [Name] -> Q Exp
 listTH xs = return (ListE (map VarE xs))
-tupleTH xs = return (TupE (map VarE xs))
+tupleTH xs = return (mkTupE (map VarE xs))
 
 
 
@@ -132,7 +150,7 @@ patToExp :: TH.Pat -> TH.Exp
 patToExp pat = case pat of
   LitP l      -> LitE l
   VarP n      -> VarE n
-  TupP pats   -> TupE (map patToExp pats)
+  TupP pats   -> mkTupE (map patToExp pats)
   InfixP p1 n p2 -> InfixE (Just (patToExp p1)) (VarE n) (Just (patToExp p2))
   TildeP p    -> patToExp p
   BangP  p    -> patToExp p
@@ -156,8 +174,5 @@ boolToExpE False = ConE 'False
 -- generate globally scoped unique variables as suggested in https://ghc.haskell.org/trac/ghc/ticket/5398
 mangleName :: Name -> Name
 mangleName name@(Name occ fl) = case fl of
-  NameU (I# u) -> Name (mangle_occ occ u) fl
-  _            -> name
-  where
-  mangle_occ :: OccName -> Int# -> OccName
-  mangle_occ occ' uniq = mkOccName (occString occ' ++ "_" ++ show (I# uniq))
+  NameU u -> Name (mkOccName (occString occ ++ "_" ++ show u)) fl
+  _       -> name

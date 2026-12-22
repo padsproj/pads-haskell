@@ -135,7 +135,7 @@ mkPrettyInstance' worklist done decls =
                      ; (itemsE,itemsP) <- doGenPE "list"
                      ; let mapE  = AppE (AppE (VarE 'map) (VarE 'ppr)) itemsE
                      ; let bodyE = AppE (AppE (VarE 'namedlist_ppr) (nameToStrLit ty_name)) mapE
-                     ; let argP = ConP (mkName tyBaseName) [itemsP]
+                     ; let argP = ConP (mkName tyBaseName) [] [itemsP]
                      ; let clause = Clause [argP] (NormalB bodyE) []
                      ; return (nestedTyNames, [instD, FunD specificPprName [clause]])
                      }
@@ -165,7 +165,7 @@ mkPrettyInstance' worklist done decls =
                      ; let (len, tys) = tupleTyToListofTys ty
                      ; (exps, pats) <- doGenPEs len "tuple"
                      ; let bodyE = AppE (AppE (VarE 'namedtuple_ppr) (LitE (StringL tyBaseName)))  (pprListEs exps)
-                     ; let argP = ConP (mkName tyBaseName) [TupP pats]
+                     ; let argP = ConP (mkName tyBaseName) [] [mkTupP pats]
                      ; let clause = Clause [argP] (NormalB bodyE) []
                      ; return (nestedTyNames, [instD, FunD specificPprName [clause]])
                      }

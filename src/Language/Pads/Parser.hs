@@ -390,13 +390,13 @@ literalPat =  fmap (LitP . CharL) (try charLiteral)
        <|> fmap (LitP . StringL) stringLiteral
        <|> fmap (LitP . IntegerL) (try integer)
        <|> fmap (VarP . mkName . qName) qualLower
-       <|> fmap (flip ConP [] . mkName . qName) qualUpper
+       <|> fmap ((\n -> ConP n [] []) . mkName . qName) qualUpper
        <?> "Pads literal"
 
 reLiteralPat :: Parser Pat
 reLiteralPat = do { reservedOp reMark
                ; str <- manyTill anyChar (reservedOp reMark)
-               ; return (ConP (mkName "RE") [LitP (StringL str)])
+               ; return (ConP (mkName "RE") [] [LitP (StringL str)])
                }
 
 qualUpper, qualLower :: Parser QString

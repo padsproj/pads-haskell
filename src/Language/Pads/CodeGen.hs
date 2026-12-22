@@ -154,8 +154,8 @@ mkTyRepMDDecl name args ty = [repType, mdType]
   where
   repType = TySynD (mkRepName name) tyArgs (mkRepTy ty)
   mdType  = TySynD (mkMDName name) tyArgsMD (mkMDTy False ty)
-  tyArgs  = map (PlainTV . mkName) args
-  tyArgsMD  = map (PlainTV . mkName . (++"_md")) args
+  tyArgs  = map (declTV . mkName) args
+  tyArgsMD  = map (declTV . mkName . (++"_md")) args
 
 -------------------------------------------------------------------------------
 -- * Generating Rep/MD Data Declarations
@@ -178,8 +178,8 @@ mkDataRepMDDecl derivation name args branches ds = do
   let mdDecl   = TySynD   (mkMDName name)  tyArgsMD (mkTupleT [ConT ''Base_md, imdApp])
   return $ [dataDecl, mdDecl, imdDecl] ++ derivesData ++ derivesImd
   where
-    tyArgs   = map (PlainTV . mkName) args
-    tyArgsMD = map (PlainTV . mkName . (++"_md")) args
+    tyArgs   = map (declTV . mkName) args
+    tyArgsMD = map (declTV . mkName . (++"_md")) args
     imdApp   = foldl AppT (ConT (mkIMDName name)) (map (VarT . mkName . (++"_md")) args)
     bs       = case branches of
                  PUnion bnchs    -> bnchs
@@ -235,16 +235,14 @@ derive ds = derivClause Nothing $ map (conT . mkName . qName) ds
 mkNewRepMDDecl :: Derivation -> UString -> [LString] -> BranchInfo -> [QString] -> Q [Dec]
 mkNewRepMDDecl derivation name args branch ds = do
   imdDecl  <- newtypeD (cxt []) (mkIMDName name) tyArgsMD Nothing (mkMDUnion  branch) [derive []]
-  let ds' = map (conT . mkName . qName) ds
   dataDecl <- newtypeD (cxt []) (mkRepName name) tyArgs   Nothing (mkRepUnion branch) [derive ds]
-  --[derivClause Nothing ds']
   derivesData <- derivation dataDecl
   derivesImd <- derivation imdDecl
   return $ [dataDecl, mdDecl, imdDecl] ++ derivesData ++ derivesImd
   where
     mdDecl   = TySynD   (mkMDName name)  tyArgsMD (mkTupleT [ConT ''Base_md, imdApp])
-    tyArgs   = map (PlainTV . mkName) args
-    tyArgsMD   = map (PlainTV . mkName . (++"_md")) args
+    tyArgs   = map (declTV . mkName) args
+    tyArgsMD   = map (declTV . mkName . (++"_md")) args
     imdApp   = foldl AppT (ConT (mkIMDName name)) (map (VarT . mkName . (++"_md")) args)
 
 -------------------------------------------------------------------------------
@@ -258,7 +256,7 @@ mkObtainMDDecl name args ty
   = [mdType]
   where
     mdType  = TySynD (mkMDName name) tyArgsMD (mkMDTy False ty)
-    tyArgsMD  = map (PlainTV . mkName . (++"_md")) args
+    tyArgsMD  = map (declTV . mkName . (++"_md")) args
 
 -------------------------------------------------------------------------------
 -- * Generating Representation Type of a Type Expression
@@ -350,15 +348,15 @@ mkPadsInstance str args mb@(Just ety)
 -- | See 'mkPadsInstance' above.
 buildInst mb str args pads =
     [ InstanceD Nothing ctx inst [parsePP_method, printFL_method,def_method]
-    , TySynInstD ''Meta $ TySynEqn [ty_name] meta_ty
-    , TySynInstD ''PadsArg $ TySynEqn [ty_name] arg_ty
+    , TySynInstD $ TySynEqn Nothing (ConT ''Meta `AppT` ty_name) meta_ty
+    , TySynInstD $ TySynEqn Nothing (ConT ''PadsArg `AppT` ty_name) arg_ty
     ]
   where
   arg_ty = case mb of
     Nothing -> TupleT 0
     Just ety -> ety
   mbarg = case mb of
-    Nothing -> [TupP []]
+    Nothing -> [mkTupP []]
     Just _ -> []
   inst    = applyT [pads, ty_name, md_ty]
   ty_name = applyT (ConT (mkName str) : map fst argpairs)
@@ -374,7 +372,7 @@ buildInst mb str args pads =
   meta n = AppT (ConT ''Meta) (VarT $ mkName n)
   argpairs = [argpair a | a <- args]
   metas = map meta args
-  argtyvars = concat [[PlainTV (mkName a), PlainTV (mkName (a++"_md"))] | a <- args]
+  argtyvars = concat [[forallTV (mkName a), forallTV (mkName (a++"_md"))] | a <- args]
 
   ctx = [AppT (AppT (ConT ''Pads) r) m | (r,m) <- argpairs]
 
@@ -405,7 +403,7 @@ buildSignature mb str args pads =
     else [printFL_signature,def_signature]
   where
   mbarg = case mb of
-    Nothing -> [TupP []]
+    Nothing -> [mkTupP []]
     Just _ -> []
   inst    = applyT [pads, ty_name, md_ty]
   ty_name = applyT (ConT (mkName str) : map (\(x,y,z) -> y) argpairs)
@@ -415,7 +413,7 @@ buildSignature mb str args pads =
   meta n = AppT (ConT ''Meta) (VarT $ mkName n)
   argpairs = [argpair a | a <- args]
   metas = map meta args
-  argtyvars = concat [[PlainTV (mkName (a++"_arg")),PlainTV (mkName a), PlainTV (mkName (a++"_md"))] | a <- args]
+  argtyvars = concat [[forallTV (mkName (a++"_arg")),forallTV (mkName a), forallTV (mkName (a++"_md"))] | a <- args]
 
   printerctx = concat $ [[AppT (ConT ''Data) r, AppT (ConT ''Data) m] | (arg,r,m) <- argpairs]
   defctx = concat $ [[AppT (ConT ''Data) r] | (arg,r,m) <- argpairs]
@@ -566,7 +564,7 @@ genParsePartition ty disc = [| parsePartition $(genParseTy ty) $(return disc) |]
 -- representation and metadata type variables.
 genParseValue :: Exp -> Q Exp
 genParseValue exp = [| return ($(return exp), cleanBasePD) |]
---genParseValue exp = return $ AppE (VarE 'return) (TupE [exp,VarE 'cleanBasePD])
+--genParseValue exp = return $ AppE (VarE 'return) (mkTupE [exp,VarE 'cleanBasePD])
 
 -- | Construct the sequentially-defined parser for a Pads tuple type.
 genParseTuple :: [PadsTy] -> Q Exp
@@ -600,7 +598,7 @@ parseNext prog t
 buildF_rep :: Name -> [Name] -> Dec
 buildF_rep name vars_frep
   = FunD name [Clause
-         (map VarP vars_frep) (NormalB (TupE (map VarE vars_frep))) [] ]
+         (map VarP vars_frep) (NormalB (mkTupE (map VarE vars_frep))) [] ]
 
 isVarT (VarT _) = True
 isVarT _        = False
@@ -631,7 +629,7 @@ buildF_md_sig name ptys = do
   let sigTy = foldr1 (appT2 ArrowT) (tys ++ [retTy])
       ptyVarNames = findPTyVars ptys --filter isVarT tys
       varTTys = map VarT ptyVarNames
-      varTNames = map PlainTV ptyVarNames
+      varTNames = map forallTV ptyVarNames
       sigT' = ForallT varTNames (map (AppT (ConT ''PadsMD)) varTTys
                               ++ map (AppT (ConT ''Data))   varTTys) sigTy
   do D.traceM $ "buildF_md_sig] " ++ show name ++ " \n " ++ show varTNames ++ " \n "
@@ -651,7 +649,7 @@ buildF_md f_md_name vars_fmd
   = FunD f_md_name [Clause (map VarP vars_fmd) (NormalB body) []]
   where
     mdHeaders = [ VarE 'get_md_header `AppE` VarE xi | xi <- vars_fmd ]
-    body = TupE [mkMergeBaseMDs mdHeaders, TupE (map VarE vars_fmd)]
+    body = mkTupE [mkMergeBaseMDs mdHeaders, mkTupE (map VarE vars_fmd)]
 
 buildF_rep_sig :: Name -> [PadsTy] -> Dec
 buildF_rep_sig name ptys = let
@@ -749,7 +747,7 @@ buildConstr_md fnMD conMD tys
   where
     vars_fmd   = [ mkName ("x"++show n) | n <- [1 .. length tys]]
     mdHeaders  = [ VarE 'get_md_header `AppE` VarE xi | xi <- vars_fmd ]
-    body       = TupE [mkMergeBaseMDs mdHeaders, applyE (conMD : map VarE vars_conmd)]
+    body       = mkTupE [mkMergeBaseMDs mdHeaders, applyE (conMD : map VarE vars_conmd)]
     vars_conmd = vars_fmd --MD [v | (v,t) <- zip vars_fmd tys, hasRep t]
 
 -------------------------------------------------------------------------------
@@ -767,7 +765,7 @@ genParseRecord c fields pred = do
   let labs = [mkName lab | (Just lab,(_,ty),_,_) <- fields, hasRep ty]
   let conLabs = applyE (ConE (mkConstrName c) : map VarE labs)
   returnStmt <- [| return ($(return conLabs),$(return fnMDLabs)) |]
-  return (con_md, DoE (concat doStmts ++ [NoBindS returnStmt]))
+  return (con_md, DoE Nothing (concat doStmts ++ [NoBindS returnStmt]))
 
 -- | Generate the name (label?) for the metadata of a field in a record.
 genLabMDName :: String -> Maybe String -> Q Name
@@ -865,7 +863,7 @@ genGenUnion bs =
       bindList <- letS [valD (varP dos) (normalB (listE bs')) []]
       bindIndex <- bindS (varP index) [| randNumBound (length $(varE dos) - 1) |]
       indexList <- noBindS [| $(varE dos) !! $(varE index) |]
-      return $ DoE [bindList,bindIndex,indexList]
+      return $ DoE Nothing [bindList,bindIndex,indexList]
 
 -- | Dispatch to genGenRecord or genGenConstr
 genGenBranchInfo :: BranchInfo -> Q Exp
@@ -880,7 +878,7 @@ genGenRecord c fields pred = do
   let conLabs = applyE (ConE (mkConstrName c) : map VarE labels)
   let a = (varT . mkName) "a"
   returnStmt <- [| (return :: $a -> PadsGen st $a) ($(return conLabs)) |]
-  return $ DoE (concat doStmts ++ [NoBindS returnStmt])
+  return $ DoE Nothing (concat doStmts ++ [NoBindS returnStmt])
 
 -- | Generate the generator for a field of a Pads record; each one becomes a
 -- binding statement in a haskell do-expression.
@@ -904,7 +902,7 @@ genGenConstr c args pred = do
   let toreturn = foldl1 appE (constructor : (map varE names))
   let a = (varT . mkName) "a"
   ret <- noBindS [| (return :: $a -> PadsGen st $a) $toreturn |]
-  return $ DoE (binds ++ [ret])
+  return $ DoE Nothing (binds ++ [ret])
 
 -- * Generating Generator from Type Expression
 
@@ -986,8 +984,8 @@ genGenTuple tys = do
   tys'  <- mapM genGenTy (filter hasRep tys)
   names <- sequence [newName "x" | t <- tys']
   let stmts = [BindS (VarP n) t | (n,t) <- zip names tys']
-  ret <- noBindS [| return $(tupE (map varE names)) |]
-  return $ DoE (stmts ++ [ret])
+  ret <- noBindS [| return $(return $ mkTupE (map VarE names)) |]
+  return $ DoE Nothing (stmts ++ [ret])
 
 -- | Generate the generator for a Pads type application.
 genGenTyApp :: [PadsTy] -> Maybe Exp -> Q Exp
@@ -1118,7 +1116,7 @@ genSerializeConstrain _ ty _ r = genSerializeTy ty r
 -- | Serialization of a PTransform PadsTy requires only a thin skin atop the
 -- functions provided for converting between types.
 genSerializeTransform :: PadsTy -> PadsTy -> Exp -> (Maybe Exp) -> Q Exp
-genSerializeTransform src dest (TupE [srcToDest,destToSrc]) r = do
+genSerializeTransform src dest (TupE [Just srcToDest, Just destToSrc]) r = do
   let srcSerializer = genSerializeTy src Nothing
   let destToSrc' = [| \x -> $(return destToSrc) (x, undefined) |]
   let serializer = [| $srcSerializer . fst . $destToSrc' |]
@@ -1204,11 +1202,11 @@ genSerializeTuple tys r = do
   case r
     of Just rep -> let
          lamArgs = [(varP . mkName) "rep"]
-         matches = [match (tupP [varP cn | cn <- casenames']) casebody []]
+         matches = [match (return (mkTupP (map VarP casenames'))) casebody []]
          in (lamE lamArgs (caseE (dyn "rep") matches)) `appE` (return rep)
        Nothing -> let
          lamArgs = [(varP . mkName) "rep"]
-         matches = [match (tupP [varP cn | cn <- casenames']) casebody []]
+         matches = [match (return (mkTupP (map VarP casenames'))) casebody []]
          in (lamE lamArgs (caseE (dyn "rep") matches))
   where
     mkDec :: (Name, Name, (PadsTy, Q Exp)) -> Q Dec
@@ -1243,7 +1241,7 @@ genSerializeTyvar s Nothing    = return $ (VarE $ mkTySerializerVarName s)
 genPadsPrintFL :: UString -> [LString] -> Maybe Pat -> PadsTy -> Q [Dec]
 genPadsPrintFL name args patM padsTy = do
   let rm = [mkName "rep", mkName "md"]
-  body  <- genPrintTy padsTy $ Just $ TupE (map VarE rm)
+  body  <- genPrintTy padsTy $ Just $ mkTupE (map VarE rm)
   return [mkPrinterFunction name args rm patM body]
 
 -- | Generate the lazy function list printer for the Pads data-type syntactic
@@ -1251,7 +1249,7 @@ genPadsPrintFL name args patM padsTy = do
 genPadsDataPrintFL :: UString -> [LString] -> Maybe Pat -> PadsData -> Q [Dec]
 genPadsDataPrintFL name args patM padsData = do
   let rm = [mkName "rep", mkName "md"]
-  body  <- genPrintData padsData $ Just $ TupE (map VarE rm)
+  body  <- genPrintData padsData $ Just $ mkTupE (map VarE rm)
   return [mkPrinterFunction name args rm patM body]
 
 -- | Generate the lazy function list printer for the Pads newtype syntactic form.
@@ -1259,14 +1257,14 @@ genPadsNewPrintFL :: UString -> [LString] -> Maybe Pat -> BranchInfo -> Q [Dec]
 genPadsNewPrintFL name args patM branch = do
   let rm = [mkName "rep", mkName "md"]
   matches <- genPrintBranchInfo False branch
-  let body = CaseE (TupE (map VarE rm)) matches
+  let body = CaseE (mkTupE (map VarE rm)) matches
   return [mkPrinterFunction name args rm patM body]
 
 -- | Generate the lazy function list printer for the Pads obtain syntactic form.
 genPadsObtainPrintFL :: UString -> [LString] -> PadsTy -> Exp -> Q [Dec]
 genPadsObtainPrintFL name args padsTy exp = do
   let rm = [mkName "rep", mkName "md"]
-  body  <- genPrintTy (PTransform padsTy (PTycon [name]) exp Nothing) $ Just $ TupE (map VarE rm)
+  body  <- genPrintTy (PTransform padsTy (PTycon [name]) exp Nothing) $ Just $ mkTupE (map VarE rm)
   return [mkPrinterFunction name args rm Nothing body]
 
 -- | Make the function declaration for the "lazy function list" printer with the
@@ -1274,7 +1272,7 @@ genPadsObtainPrintFL name args padsTy exp = do
 -- passed into this function as the last 'Exp' parameter.
 mkPrinterFunction :: UString -> [LString] -> [Name] -> Maybe Pat -> Exp -> Dec
 mkPrinterFunction name args rm patM body =
-  FunD printerName [Clause (printerArgs ++ [TupP (map VarP rm)]) (NormalB body) []]
+  FunD printerName [Clause (printerArgs ++ [mkTupP (map VarP rm)]) (NormalB body) []]
   where
   printerName = mkTyPrinterName name
   printerArgs = map (VarP . mkTyPrinterVarName) args ++ Maybe.maybeToList patM
@@ -1315,7 +1313,7 @@ genPrintValue exp rm = return $ VarE 'nil
 genPrintTrans :: PadsTy -> Exp -> Maybe Exp -> Q Exp
 genPrintTrans tySrc exp Nothing
   = genPrintTy tySrc Nothing
-genPrintTrans tySrc (TupE [_, fncn]) (Just rm) = do
+genPrintTrans tySrc (TupE [_, Just fncn]) (Just rm) = do
   rm' <- [| $(return fncn) $(return rm) |]
   genPrintTy tySrc (Just rm')
 genPrintTrans _ tup _ = error ("Template Haskell exp '" ++ show tup ++ "' does not appear to be a two-tuple.")
@@ -1339,13 +1337,13 @@ genPrintList :: PadsTy -> Maybe PadsTy -> Maybe TermCond -> Q Exp
 genPrintList ty sepOpt termCondOpt = do
   (elemRepE, elemRepP) <- doGenPE "elemrep"
   (elemMDE,  elemMDP)  <- doGenPE "elemmd"
-  parseElemE <- genPrintTy ty $ Just $ TupE [elemRepE,elemMDE]
-  let parseElemFnE = LamE [TupP [elemRepP, elemMDP]] parseElemE
+  parseElemE <- genPrintTy ty $ Just $ mkTupE [elemRepE,elemMDE]
+  let parseElemFnE = LamE [mkTupP [elemRepP, elemMDP]] parseElemE
   sepElemE <- case sepOpt of
     Nothing -> return (VarE 'printNothing)
     Just ty -> do
       def <- genDefTy ty
-      genPrintTy ty $ Just $ TupE [SigE def (mkRepTy ty),SigE (VarE 'myempty) (mkMDTy False ty)]
+      genPrintTy ty $ Just $ mkTupE [SigE def (mkRepTy ty),SigE (VarE 'myempty) (mkMDTy False ty)]
   termElemE <- case termCondOpt of
     Nothing -> return (VarE 'printNothing)
     Just (LLen _) -> return (VarE 'printNothing)
@@ -1353,7 +1351,7 @@ genPrintList ty sepOpt termCondOpt = do
     Just (LTerm (PTuple [PApp [PTycon ["Try"],_] _])) -> return (VarE 'printNothing)
     Just (LTerm termTy) -> do
       def <- genDefTy termTy
-      genPrintTy termTy $ Just $ TupE [SigE def (mkRepTy termTy),SigE (VarE 'myempty) (mkMDTy False termTy)]
+      genPrintTy termTy $ Just $ mkTupE [SigE def (mkRepTy termTy),SigE (VarE 'myempty) (mkMDTy False termTy)]
   return $ appE3 (VarE 'printList) parseElemFnE sepElemE termElemE
 
 -- | Generate the template haskell code for printing a Pads type application by
@@ -1375,13 +1373,13 @@ genPrintTuple tys (Just rm) = do
   let mdPats = map VarP (Maybe.catMaybes mdNamesM)
   inners <- sequence [genPrintTupleInner t r m | (t,r,m) <- zip3 tys repNamesM mdNamesM{-, hasRep t-}]
   return $ CaseE rm
-                [Match (TupP [TupP $ repPats, TupP [SigP WildP (ConT ''Base_md), (TupP mdPats)]])
+                [Match (mkTupP [mkTupP $ repPats, mkTupP [SigP WildP (ConT ''Base_md), mkTupP mdPats]])
                        (NormalB (VarE 'concatFL `AppE` ListE inners))
                        []]
 genPrintTuple tys Nothing = do
   repName <- newName "rep"
   mdName <- newName "md"
-  liftM (LamE [TupP [VarP repName,VarP mdName]]) $ genPrintTuple tys $ Just $ TupE [VarE repName,VarE mdName]
+  liftM (LamE [mkTupP [VarP repName,VarP mdName]]) $ genPrintTuple tys $ Just $ mkTupE [VarE repName,VarE mdName]
 
 -- | Filters a second list based on which corresponding Pads types from the
 -- first list have an underlying representation in memory (removing the ones
@@ -1401,8 +1399,8 @@ genNamesforTuple True str tys = sequence [if hasRep ty then fmap Just (newName s
 -- | Generate the template haskell print function for some type inside of a
 -- tuple based on whether or not that type has an in-memory representation
 -- '(Just r)' and a metadata representation '(Just m)'.
-genPrintTupleInner t (Just r) (Just m)  = genPrintTy t (Just (TupE [VarE r,VarE m]))
-genPrintTupleInner t Nothing (Just m)   = genDefTy t >>= \def -> genPrintTy t (Just (TupE [def, VarE m]))
+genPrintTupleInner t (Just r) (Just m)  = genPrintTy t (Just (mkTupE [VarE r,VarE m]))
+genPrintTupleInner t Nothing (Just m)   = genDefTy t >>= \def -> genPrintTy t (Just (mkTupE [def, VarE m]))
 genPrintTupleInner t Nothing Nothing    = genPrintTy t Nothing
 genPrintTupleInner t (Just r) Nothing   = error ("genPrintTupleInner: Type '" ++ show t
   ++ "' has a representation but no metadata.")
@@ -1444,7 +1442,7 @@ genPrintUnion bs Nothing = do
   mdName <- newName "md"
   let doDef = if length bs > 1 then True else False
   matches <- liftM concat $ mapM (genPrintBranchInfo doDef) bs
-  return $ LamE [TupP [VarP repName,VarP mdName]] $ CaseE (TupE [VarE repName,VarE mdName]) matches
+  return $ LamE [mkTupP [VarP repName,VarP mdName]] $ CaseE (mkTupE [VarE repName,VarE mdName]) matches
 
 -- | Generate the printing function body of an individual branch of a Pads data type.
 genPrintBranchInfo :: Bool -> BranchInfo -> Q [Match]
@@ -1459,12 +1457,12 @@ genPrintRecord (mkName -> recName) fields predM = do
   (mdEs,  mdPs)  <- getPEforFields (return . SigE (VarE 'myempty) . mkMDTy False) (return . getBranchMDNameL) fields
   let ptys = map (\(n,(_,ty),p,_) -> ty) fields
   let ty_rep_mds = zip3 ptys repEs mdEs
-  expE <- mapM (\(ty,r,m) -> genPrintTy ty $ Just $ TupE [r,m]) ty_rep_mds
+  expE <- mapM (\(ty,r,m) -> genPrintTy ty $ Just $ mkTupE [r,m]) ty_rep_mds
   let printItemsE = ListE expE
   let caseBody = NormalB (AppE (VarE 'concatFL) printItemsE)
-  let mdPat  = TupP[WildP, RecP (getStructInnerMDName recName) mdPs]
+  let mdPat  = mkTupP [WildP, RecP (getStructInnerMDName recName) mdPs]
   let repPat = RecP recName repPs
-  let casePat = TupP [repPat, mdPat]
+  let casePat = mkTupP [repPat, mdPat]
   let match = Match casePat caseBody []
   return [match]
 
@@ -1498,20 +1496,20 @@ genPrintConstr doDef (mkName -> recName) args predM = do
   let genBody mdEs = (do
       { let genTyRepMd = (\(ty,r,m) -> if hasRep ty then return (ty,r,m) else genDefTy ty >>= (\def -> return (ty,SigE def (mkRepTy ty),m)))
       ; ty_rep_mds <- mapM genTyRepMd $ zip3 ptys repEs mdEs
-      ; expE <- mapM (\(ty,repE,mdE) -> genPrintTy ty $ Just $ TupE [repE,mdE]) ty_rep_mds
+      ; expE <- mapM (\(ty,repE,mdE) -> genPrintTy ty $ Just $ mkTupE [repE,mdE]) ty_rep_mds
       ; let printItemsE = ListE expE
       ; let caseBody = NormalB (AppE (VarE 'concatFL) printItemsE)
       ; return caseBody
       })
 
-  let repPat = ConP recName (filterByHasRep ptys $ map snd repPs)
-  let mdPat  = TupP[SigP WildP (ConT ''Base_md), ConP (getStructInnerMDName recName) (map snd mdPs)]
+  let repPat = ConP recName [] (filterByHasRep ptys $ map snd repPs)
+  let mdPat  = mkTupP [SigP WildP (ConT ''Base_md), ConP (getStructInnerMDName recName) [] (map snd mdPs)]
 
   caseBody <- genBody mdEs
-  let match = Match (TupP [repPat, mdPat]) caseBody []
+  let match = Match (mkTupP [repPat, mdPat]) caseBody []
 
   caseBodyDef <- genBody $ map (\(_,ty) -> SigE (VarE 'myempty) (mkMDTy False ty)) args
-  let matchDef = Match (TupP [repPat,WildP]) caseBodyDef []
+  let matchDef = Match (mkTupP [repPat,WildP]) caseBodyDef []
   if doDef then return [match,matchDef] else return [match]
 
 -- | Generate the template haskell code for printing a Pads switch type by
@@ -1584,7 +1582,7 @@ genDefTuple tys = case reps of
   [ty] -> genDefTy ty
   tys -> do
     exps <- mapM genDefTy tys
-    return $ TupE exps
+    return $ mkTupE exps
   where
   reps = [ty | ty <- tys, hasRep ty]
 

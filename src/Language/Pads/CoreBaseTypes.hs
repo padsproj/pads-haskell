@@ -31,7 +31,7 @@ import Language.Pads.PadsPrinter
 import Language.Pads.Generation
 
 import Language.Haskell.TH as TH
-import Language.Haskell.TH.Syntax
+import Language.Haskell.TH.Syntax (Lift)
 import Data.Data
 import qualified Data.Map as M
 import qualified Data.List as List
@@ -790,7 +790,7 @@ type StringPESC = String
 type StringPESC_md = Base_md
 
 stringPESC_parseM :: (Bool, (Char, [Char])) -> PadsParser(StringPESC, Base_md)
-stringPESC_parseM arg @ (endIfEOR, (escape, stops)) =
+stringPESC_parseM arg@(endIfEOR, (escape, stops)) =
  let (doEOF, doEOR) = if endIfEOR then (checkEOF, checkEOR) else (handleEOF, handleEOR)
  in
   doEOF "" "StringPESC" $

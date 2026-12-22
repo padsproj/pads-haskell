@@ -25,6 +25,7 @@ import Text.PrettyPrint.Mainland.Class
 import System.Posix.Types
 
 import Data.Generics
+import Data.Kind (Type)
 import Data.Map (Map(..))
 import qualified Data.Map as Map
 import Data.Set (Set(..))
@@ -89,7 +90,7 @@ pprBaseMD Base_md {numErrors=num, errInfo = info}
       Nothing -> PP.empty
       Just e -> ppr e
 
-type family Meta (rep :: *) :: *
+type family Meta (rep :: Type) :: Type
 
 -- | Fancy 'Generic' magic for defining a function that produces a default value
 -- for any type so long as that type is an instance of Data. We do this by

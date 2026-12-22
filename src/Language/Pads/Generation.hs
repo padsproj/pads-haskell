@@ -3,9 +3,10 @@
 
 module Language.Pads.Generation where
 
-import Control.Monad.IO.Class (liftIO)
+import Control.Monad (replicateM, when)
+import Control.Monad.IO.Class (MonadIO, liftIO)
 import Data.List (delete)
-import GHC.Prim (RealWorld)
+import GHC.Exts (RealWorld)
 import System.Random.MWC
 
 import Control.Monad.Trans.Class (lift)

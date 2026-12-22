@@ -1,4 +1,4 @@
-{-# LANGUAGE DeriveDataTypeable,DeriveLift, DeriveAnyClass, DeriveGeneric #-}
+{-# LANGUAGE CPP, DeriveDataTypeable,DeriveLift, DeriveAnyClass, DeriveGeneric #-}
 {-# OPTIONS_HADDOCK prune #-}
 {-|
   Module      : Language.Pads.Syntax
@@ -18,11 +18,17 @@ module Language.Pads.Syntax where
 
 import Data.Generics (Data(..), Typeable(..))
 import Language.Haskell.TH
-import Language.Haskell.TH.Lift (Lift(..))
+import Language.Haskell.TH.Syntax (Lift(..), liftData, unsafeCodeCoerce)
 import GHC.Generics (Generic(..))
 
-instance Lift Pat
-instance Lift Exp
+#if !MIN_VERSION_template_haskell(2,24,0)
+instance Lift Pat where
+  lift = liftData
+  liftTyped = unsafeCodeCoerce . lift
+instance Lift Exp where
+  lift = liftData
+  liftTyped = unsafeCodeCoerce . lift
+#endif
 
 -- | AST form of a pads declaration with four flavors.
 data PadsDecl
@@ -165,6 +171,7 @@ data BranchInfo
 
 -- | Individual field of a pads record, "@'String'@ :: @'ConstrArg'@ where @'Exp'@"
 type FieldInfo = (Maybe String, ConstrArg, Maybe Exp, Maybe Exp)
+-- | Argument of a constructor: its type, and whether it is strict.
 type ConstrArg = (PadsStrict, PadsTy)
 
 -- | A hold-over resulting from a deprecation moving from an older version of template-haskell.

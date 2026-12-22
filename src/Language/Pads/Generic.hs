@@ -23,6 +23,7 @@ import Language.Pads.PadsPrinter
 import qualified Data.ByteString as B
 import qualified Control.Exception as CE
 import Data.Data
+import Data.Kind (Type)
 import Data.Generics.Aliases (extB, ext1B)
 import Data.Map (Map(..))
 import qualified Data.Map as Map
@@ -79,7 +80,7 @@ printFile filepath r = do
 printFileRep :: Pads rep md => FilePath -> rep -> IO ()
 printFileRep filepath r = printFile filepath (r,defaultMd r)
 
-type family PadsArg rep :: *
+type family PadsArg rep :: Type
 
 class (Data rep, PadsMD md, PadsMD (Meta rep)) => Pads1 arg rep md | rep -> md, rep -> arg where
   def1 :: arg -> rep
