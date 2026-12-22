@@ -71,7 +71,7 @@ checkVersion method version =
 mkPrettyInstance ''AI
 mkPrettyInstance ''AI_md
 
-ai_file = ai_big
+ai_file = ai_3000  -- ai_big is in the git repository only, not in the package
 ai_3000 = "examples/data/ai.3000"
 ai_big  = "examples/data/ai.big"
 
