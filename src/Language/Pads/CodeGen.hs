@@ -46,7 +46,7 @@ import Language.Haskell.TH.Syntax --(lift, Name, NameFlavour(..), OccName)
 import qualified System.Random.MWC as MWC
 import qualified Debug.Trace as D
 
--- |
+-- | The raw input.
 type BString = S.RawStream
 
 -- | A function passed into the code generator which gets called on data type
@@ -600,9 +600,11 @@ buildF_rep name vars_frep
   = FunD name [Clause
          (map VarP vars_frep) (NormalB (mkTupE (map VarE vars_frep))) [] ]
 
+-- | Whether a type is a type variable.
 isVarT (VarT _) = True
 isVarT _        = False
 
+-- | The type variables in the given types, each once.
 findPTyVars :: [PadsTy] -> [Name]
 findPTyVars ptys = let
 
@@ -621,6 +623,7 @@ findPTyVars ptys = let
 
   in List.nub $ concatMap (map mkName . varTs) ptys
 
+-- | The type signature for the function that 'buildF_md' makes.
 buildF_md_sig :: Name -> [PadsTy] -> Q Dec
 buildF_md_sig name ptys = do
   let tys   = map (mkMDTy False) ptys
@@ -651,6 +654,7 @@ buildF_md f_md_name vars_fmd
     mdHeaders = [ VarE 'get_md_header `AppE` VarE xi | xi <- vars_fmd ]
     body = mkTupE [mkMergeBaseMDs mdHeaders, mkTupE (map VarE vars_fmd)]
 
+-- | The type signature for the function that 'buildF_rep' makes.
 buildF_rep_sig :: Name -> [PadsTy] -> Dec
 buildF_rep_sig name ptys = let
     tys   = map mkRepTy ptys
@@ -1647,65 +1651,98 @@ mkFieldMDName str = mkName (str ++ "_md")
 
 -- | Pads constructor
 mkConstrName   str  = mkName str
+-- | Name of the constructor for the internal metadata of a Pads constructor
 mkConstrIMDName str = mkName (str ++ "_imd")
+-- | Name of the metadata of a Pads type, as a variable
 mkfnMDName str      = mkName (strToLower str ++ "_md")
 
 
 -- ** Naming Parsers
 
+-- | Name of the parser for a Pads type
 mkTyParserName  str = mkName (strToLower str ++ "_parseM")
+-- | Name of the parser from a string for a Pads type
 mkTyParserSName str = mkName (strToLower str ++ "_parseS")
 
+-- | Name of the parser for a Pads type with a qualified name
 mkTyParserQName  str = mkName (appendLower str "_parseM")
+-- | Name of the parser from a string for a Pads type with a qualified name
 mkTyParserSQName str = mkName (appendLower str "_parseS")
 
+-- | Name of the parser that a type variable stands for
 mkVarParserName str = mkName (strToLower str ++ "__p")
 
 
 -- ** Naming Printers
 
+-- | Metadata name of a branch, starting in upper case
 getBranchMDNameU str = mkName ((strToUpper str)++"_md")
+-- | Metadata name of a branch, starting in lower case
 getBranchMDNameL str = mkName ((strToLower str)++"_md")
+-- | Name of a branch, starting in upper case
 getBranchNameU str = mkName (strToUpper str)
+-- | Name of a branch, starting in lower case
 getBranchNameL   str = mkName  (strToLower str)
+-- | Name of the internal metadata for a name
 getStructInnerMDName name = let str = show name in mkName (str++"_imd")
 
+-- | Name of the printer for a Pads type
 mkTyPrinterName str    = mkName (strToLower str ++ "_printFL")
+-- | Name of the printer for a Pads type with a qualified name
 mkTyPrinterQName str    = mkName (appendLower str "_printFL")
+-- | Name of the printer that a type variable stands for
 mkTyPrinterVarName str = mkName (str ++ "__pr")
 
+-- | Name of the default value of a Pads type
 mkTyDefName str    = mkName (strToLower str ++ "_def")
+-- | Name of the default value of a Pads type with a qualified name
 mkTyDefQName str    = mkName (appendLower str "_def")
+-- | Name of the default value that a type variable stands for
 mkTyDefVarName str = mkName (str ++ "__d")
 
 
 -- ** Naming Generators
 
+-- | Name of the generator for a Pads type
 mkTyGeneratorName str = mkName (strToLower str ++ "_genM")
+-- | Name of the generator for a Pads type with a qualified name
 mkTyGeneratorQName str = mkName (appendLower str "_genM")
+-- | Name of the generator that a type variable stands for
 mkVarGeneratorName str = mkName (strToLower str ++ "__g")
 
 -- ** Naming Serializers
 
+-- | Name of the serializer for a Pads type
 mkTySerializerName str = mkName (strToLower str ++ "_serialize")
+-- | Name of the serializer for a Pads type with a qualified name
 mkTySerializerQName str = mkName (appendLower str "_serialize")
+-- | Name of the serializer that a type variable stands for
 mkTySerializerVarName str = mkName (str ++ "__s")
 
 
+-- | Add a suffix to a qualified name.
 appendTo :: QString -> String -> String
 appendTo ms s    = qName (init ms ++ [last ms ++ s])
+-- | Add a suffix to a qualified name, and make the first letter of its last
+-- part lower case.
 appendLower ms s = qName (init ms ++ [strToLower (last ms) ++ s])
 
+-- | A name that starts with an upper case letter.
 type UString = String
+-- | A name that starts with a lower case letter.
 type LString = String
 
+-- | 'foldl1' in a monad.
 foldl1M :: Monad m => (a -> a -> m a) -> [a] -> m a
 foldl1M f (x:xs) = foldM f x xs
 
+-- | 'foldr1' in a monad.
 foldr1M :: Monad m => (a -> a -> m a) -> [a] -> m a
 foldr1M f [x] = return x
 foldr1M f (x:xs) = f x =<< foldr1M f xs
 
+-- | Apply a function on types to two arguments.
 appT2 f x y = AppT (AppT f x) y
 
+-- | Apply an expression to three arguments.
 appE3 f x y z = AppE (AppE (AppE f x) y) z

@@ -11,8 +11,23 @@
   Maintainer  : Karl Cronburg <karl@cs.tufts.edu>
   Stability   : experimental
 
-	Some useful Pads types (parsers) implemented by the code generator in lieu of
-	writing them by hand.
+  Some useful Pads types (parsers) implemented by the code generator in lieu of
+  writing them by hand.
+
+  Haddock cannot show comments on types from a quasi-quotation, so here is what
+  they mean:
+
+  [@StringEOR@] A string up to the end of the record, which is used up as well.
+  [@Line a@] An @a@ followed by the end of the record.
+  [@StringLn@] A string up to the end of the record, which is not used up.
+  [@StringLnP p@] A 'StringLn' that must satisfy the predicate @p@.
+  [@StringESCLn (e, stops)@] A string up to one of the characters in @stops@ or
+  the end of the record. The character @e@ makes a stop character ordinary.
+  [@StringESC (e, stops)@] Like @StringESCLn@, but the end of the record is an
+  error.
+  [@Maybe a@] An @a@ if it can be parsed, or nothing.
+  [@Lit s@, @LitRE r@] The given string, or text that matches the given
+  expression, without a value.
 
 -}
 
@@ -62,6 +77,7 @@ m2pm :: (Maybe a, Maybe_md a_md) -> (PMaybe a, PMaybe_md a_md)
 m2pm (Just x, md) = (PJust x, md)
 m2pm (Nothing,md) = (PNothing,md)
 
+-- | Generator for 'Maybe', given one for the value inside.
 maybe_genM :: PadsGen st a -> PadsGen st (Maybe a)
 maybe_genM x = pMaybe_genM x >>= (\case PJust a  -> return $ Just a
                                         PNothing -> return $ Nothing)
@@ -73,9 +89,11 @@ type LitRE (x::RE)     = (Void, x)
 
 [pads| obtain Bool from Bits8 1 using <| (bits8ToBool, boolToBits8) |> generator bitBool_genM |]
 
+-- | One bit to a 'Bool': 1 is 'True'.
 bits8ToBool :: Span -> (Bits8, Bits8_md) -> (Bool, Bool_md)
 bits8ToBool _ (b, md) = (b == 1, md)
 
+-- | A 'Bool' to one bit.
 boolToBits8 :: (Bool, Bool_md) -> (Bits8, Bits8_md)
 boolToBits8 (b, md) = ((fromIntegral . fromEnum) b, md)
 
@@ -108,6 +126,7 @@ utcToStr fmt (utcTime, bmd) = (formatTime Data.Time.defaultTimeLocale fmt utcTim
 [pads| type TimeZoneSE (se :: RE) = obtain TimeZone from StringSE se using <| (strToTz, tzToStr) |>
        type TimeZoneC (c::Char) = TimeZoneSE <|RE ("[" ++ [c] ++  "]") |> |]
 
+-- | Metadata type for a 'TimeZone'.
 type TimeZone_md = Base_md
 instance Pretty TimeZone where
   ppr tz = text (show tz)
@@ -124,6 +143,7 @@ tzToStr ::  (TimeZone, Base_md) -> (StringSE, Base_md)
 tzToStr (tz, bmd) = (h ++ ":" ++ m, bmd)
            where (h,m) = splitAt 3 (show tz)
 
+-- | Default time zone: UTC
 timeZone_def = utc
 
 [pads| type Phex32FW (size :: Int) = obtain Int from StringFW size using <| (hexStr2Int,int2HexStr size) |> |]

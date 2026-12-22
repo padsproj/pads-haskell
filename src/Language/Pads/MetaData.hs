@@ -42,7 +42,9 @@ data Base_md = Base_md { numErrors :: Int
 
 -- | Meta data type class
 class Data md => PadsMD md where
+  -- | The part of the metadata that counts the errors.
   get_md_header :: md -> Base_md
+  -- | The same metadata with another header.
   replace_md_header :: md -> Base_md -> md
 
 -- | The trivial case for when the Pads parser doesn't need to add any metadata.
@@ -90,6 +92,7 @@ pprBaseMD Base_md {numErrors=num, errInfo = info}
       Nothing -> PP.empty
       Just e -> ppr e
 
+-- | The metadata type that belongs to a type with a PADS description.
 type family Meta (rep :: Type) :: Type
 
 -- | Fancy 'Generic' magic for defining a function that produces a default value

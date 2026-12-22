@@ -1,6 +1,13 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving, DeriveFunctor, FlexibleContexts, FlexibleInstances
    , MultiParamTypeClasses, DerivingVia, InstanceSigs #-}
+{-|
+  Module      : Language.Pads.Generation
+  Description : Random generation of data that fits a Pads description
+  License     : MIT
+  Maintainer  : Karl Cronburg <karl@cs.tufts.edu>
+  Stability   : experimental
 
+-}
 module Language.Pads.Generation where
 
 import Control.Monad (replicateM, when)
@@ -31,6 +38,7 @@ instance MonadState (Gen RealWorld, st) (PadsGen st) where
   put :: (Gen RealWorld, st) -> PadsGen st ()
   put s = PadsGen $ StateT $ \_ -> pure ((), s)
 
+-- | Give the random number generator to a function.
 askGen :: MonadState (GenIO, st) (PadsGen st) => (GenIO -> PadsGen st a) -> PadsGen st a
 askGen fncn = get >>= fncn . fst
 
@@ -99,9 +107,11 @@ randLetter = randElem letters
 randLetterExcluding :: Char -> PadsGen st Char
 randLetterExcluding c = randElem (delete c letters)
 
+-- | The English letters, upper case and then lower case.
 letters :: [Char]
 letters = ['A'..'Z'] ++ ['a'..'z']
 
+-- | The longest list that 'randList' makes if no length is given.
 listLengthLimit = 100
 
 -- | A list of random length, provided a PadsGen generator. Optionally also
@@ -113,6 +123,7 @@ randList padsGen intM = do
     Nothing -> askGen $ (liftIO . (uniformR (1, listLengthLimit)))
   replicateM i padsGen
 
+-- | How often 'randWithConstraint' tries before it gives up.
 recLimit = 10000
 
 -- | Provided a predicate, function that transforms a seed value, recursion
