@@ -105,7 +105,8 @@ instance Applicative PadsParser where
 -- parse error.
 badReturn r = PadsParser $ \bs -> ((r,bs), False)
 
--- | 
+-- | Return a value with its metadata. The parser counts as failed if the
+-- metadata holds errors.
 mdReturn (rep,md) = PadsParser $
     \bs -> (((rep,md),bs), numErrors (get_md_header md) == 0)
 
@@ -122,7 +123,8 @@ returnError x err = do loc <- getLoc
 
 infixl 5 =@=, =@
 
--- | 
+-- | Run two parsers in sequence and apply the first pair of functions to the
+-- second result: value to value, metadata to metadata.
 (=@=) :: PadsParser (t3 -> t2, t1 -> t)
       -> PadsParser (t3, t1)
       -> PadsParser (t2, t)
@@ -131,6 +133,8 @@ p =@= q = do
   (rep,md)  <- q
   return (f rep, g md)
 
+-- | Like '=@=', but the value of the second parser is dropped and only its
+-- metadata is kept. Used for literals, which have no representation.
 (=@)  :: PadsParser (t3, t2 -> t1)
       -> PadsParser (t, t2)
       -> PadsParser (t3, t1)
@@ -261,38 +265,42 @@ parsePartition p newDisc = do
 
 -------------------------------------------------------------------------------
 
--- | 
+-- | Parse a list with no separator and no terminator: @[a]@.
 parseListNoSepNoTerm :: PadsMD md =>
     PadsParser (rep,md) -> PadsParser ([rep], (Base_md, [md]))
 parseListNoSepNoTerm p = listReport (parseMany p)
 
--- | 
+-- | Parse a list with a separator and no terminator: @[a | sep]@.
 parseListSepNoTerm :: (PadsMD md, PadsMD mdSep) =>
     PadsParser (repSep,mdSep) -> PadsParser(rep, md) -> PadsParser ([rep], (Base_md, [md]))
 parseListSepNoTerm sep p = listReport (parseManySep sep p)
 
--- | 
+-- | Parse a list of the given length with no separator: @[a] length n@.
 parseListNoSepLength :: (PadsMD md) =>
     Int -> PadsParser(rep, md) -> PadsParser ([rep], (Base_md, [md]))
 parseListNoSepLength i p = listReport (parseCount i p)
 
--- | 
+-- | Parse a list of the given length with a separator: @[a | sep] length n@.
 parseListSepLength :: (PadsMD md, PadsMD mdSep) =>
     PadsParser (repSep,mdSep) -> Int -> PadsParser(rep, md) -> PadsParser ([rep], (Base_md, [md]))
 parseListSepLength sep n p = listReport (parseCountSep n sep p)
 
--- | 
+-- | Parse a list with a terminator and no separator: @[a] terminator t@.
 parseListNoSepTerm :: (PadsMD md, PadsMD mdTerm) =>
     PadsParser (repTerm,mdTerm) -> PadsParser(rep, md) -> PadsParser ([rep], (Base_md, [md]))
 parseListNoSepTerm term p = listReport (parseManyTerm term p)
 
--- | 
+-- | Parse a list with a separator and a terminator: @[a | sep] terminator t@.
 parseListSepTerm :: (PadsMD md, PadsMD mdSep, PadsMD mdTerm) =>
     PadsParser (repSep,mdSep) -> PadsParser (repTerm,mdTerm) ->
     PadsParser(rep, md) -> PadsParser ([rep], (Base_md, [md]))
-parseListSepTerm sep term p = listReport (parseManySepTerm sep term p)
+parseListSepTerm sep term p = do
+  (listElems, errs) <- manySepTerm sep term p
+  let (reps, mds) = unzip listElems
+  return (reps, (mergeBaseMDs (map get_md_header mds ++ errs), mds))
 
--- | 
+-- | Split a list of values with metadata into the values and the metadata,
+-- with the errors of all elements added up in the header.
 listReport  :: PadsMD b => PadsParser [(a, b)] -> PadsParser ([a], (Base_md, [b]))
 listReport p = do
   listElems <- p
@@ -367,50 +375,71 @@ parseManyTerm term p = (term >> return [])
                           ; return (rm:rms) }
 
 -- | Like 'parseManyTerm' but with a separator in-between instances of the given
--- parser.
+-- parser. A list that reaches the end of the file, or cannot get past the end
+-- of a record, before its terminator is a bad parse, see 'manySepTerm'.
 parseManySepTerm :: (PadsMD md, PadsMD mdSep, PadsMD mdTerm) =>
     PadsParser (repSep,mdSep) -> PadsParser (repTerm,mdTerm) -> PadsParser(rep, md) -> PadsParser [(rep,md)]
-parseManySepTerm sep term p = (term >> return [])
-                         <||> (ifEOFP >> return [])
-                         <||> scan
+parseManySepTerm sep term p = fmap fst (manySepTerm sep term p)
+
+-- | Does the work for 'parseManySepTerm'. Next to the list elements it returns
+-- the errors which belong to the list as a whole: a missing terminator. An
+-- empty list has no element whose metadata could carry that error.
+manySepTerm :: (PadsMD md, PadsMD mdSep, PadsMD mdTerm) =>
+    PadsParser (repSep,mdSep) -> PadsParser (repTerm,mdTerm) -> PadsParser(rep, md) -> PadsParser ([(rep,md)], [Base_md])
+manySepTerm sep term p = do
+  start <- (term >> return AtTerm) <||> (ifEOFP >> return AtEOF) <||> return AtSep
+  case start of
+    AtTerm -> return ([], [])
+    AtEOF  -> missingTerm "end of file" []
+    _      -> scan
   where
-  scan = do (rep, md) <- p
-            (terminated,junk) <- seekSep sep term
-            case junk of
-              [] -> if terminated then return [(rep,md)] else
-                    do rms <- scan
-                       return ((rep,md):rms)
+  scan = do before <- getLoc
+            (rep, md) <- p
+            (end,junk) <- seekSep sep term
+            elem <- case junk of
+              [] -> return (rep,md)
               _  -> do sepLoc <- getLoc
-                       let report = junkReport md sepLoc junk
-                       if terminated then
-                         badReturn [(rep,report)]
-                         else do
-                           rms <- scan
-                           badReturn ((rep,report) : rms)
+                       badReturn (rep, junkReport md sepLoc junk)
+            case end of
+              AtTerm -> return ([elem], [])
+              AtEOF  -> missingTerm "end of file" [elem]
+              AtSep  -> scanAfter elem
+              AtEOR  -> do after <- getLoc
+                           -- no progress: trying again would never end
+                           if after == before then missingTerm "end of record" []
+                                              else scanAfter elem
+  scanAfter elem = do (elems, errs) <- scan
+                      return (elem:elems, errs)
+  missingTerm found elems = do
+    loc <- getLoc
+    badReturn (elems, [mkErrBasePDfromLoc (FoundWhenExpecting found "list terminator") loc])
+
+-- | What 'seekSep' found.
+data SepEnd = AtTerm | AtEOF | AtSep | AtEOR
 
 -- | Consume input until we find the terminator, separator, end-of-file, or
 -- end-of-record. If we find (in decreasing order of precedence):
 -- * The terminator, then report that we successfully terminated
--- * The end-of-file, report successful termination.
+-- * The end-of-file, report 'AtEOF'. The caller turns that into an error. (It
+-- cannot be a bad parse here, because '<||>' would then try the separator.)
 -- * The separator, report that we successfully seeked until a separator was
 -- consumed from the input.
 -- * An end-of-record symbol, report a bad parse
---
--- Note that the fact that we report successful termination upon end-of-file is
--- probably a bug, because it means we report a successful parse even though we
--- didn't find the terminator to the list being parsed.
-seekSep sep term = (term >> return (True, []))
-              <||> (ifEOFP >> return (True, []))
-              <||> (sep >> return (False, []))
+seekSep :: (PadsMD mdSep, PadsMD mdTerm) =>
+    PadsParser (repSep,mdSep) -> PadsParser (repTerm,mdTerm) -> PadsParser (SepEnd, String)
+seekSep sep term = (term >> return (AtTerm, []))
+              <||> (ifEOFP >> return (AtEOF, []))
+              <||> (sep >> return (AtSep, []))
               <||> do { b <- isEORP
-                      ; if b then badReturn (False, []) else
+                      ; if b then badReturn (AtEOR, []) else
                         do { c <- takeHeadP
-                           ; (b,cs) <- seekSep sep term
-                           ; badReturn (b, c:cs)
+                           ; (end,cs) <- seekSep sep term
+                           ; badReturn (end, c:cs)
                            }
                          }
 
--- | 
+-- | Add an error to the metadata of an element: there was other text between
+-- it and the separator.
 junkReport md loc junk = replace_md_header md mergeMD
   where
     mdSep   = mkErrBasePDfromLoc (ExtraStuffBeforeTy junk "separator" ) loc
@@ -423,10 +452,12 @@ junkReport md loc junk = replace_md_header md mergeMD
 getLoc :: PadsParser S.Loc
 getLoc = queryP S.getSrcLoc
 
+-- | Whether the input is at the end of the file, or at the end of the record.
 isEOFP, isEORP :: PadsParser Bool
 isEOFP = queryP S.isEOF
 isEORP = queryP S.isEOR
 
+-- | Succeed only at the end of the file, or at the end of the record.
 ifEOFP, ifEORP :: PadsParser ()
 ifEOFP = do { b <- isEOFP; if b then return () else badReturn ()}
 ifEORP = do { b <- isEORP; if b then return () else badReturn ()}
@@ -439,24 +470,31 @@ takeP n = primPads (S.take (fromInt n))
 takeBytesP :: Integral a => a -> PadsParser S.RawStream
 takeBytesP n = primPads (S.takeBytes (fromInt n))
 
+-- | Take bytes starting at the current bit. See 'S.takeBytesNB'.
 takeBytesNBP :: Integral a => a -> PadsParser S.RawStream
 takeBytesNBP n = primPads (S.takeBytesNB (fromInt n))
 
+-- | Take any number of bits.
 takeBitsP :: Integral a => a -> PadsParser Integer
 takeBitsP b = primPads (S.takeBits (fromInt b))
 
+-- | Take up to 8 bits.
 takeBits8P :: Integral a => a -> PadsParser Word8
 takeBits8P b = primPads (S.takeBits8 (fromInt b))
 
+-- | Take up to 16 bits.
 takeBits16P :: Integral a => a -> PadsParser Word16
 takeBits16P b = primPads (S.takeBits16 (fromInt b))
 
+-- | Take up to 32 bits.
 takeBits32P :: Integral a => a -> PadsParser Word32
 takeBits32P b = primPads (S.takeBits32 (fromInt b))
 
+-- | Take up to 64 bits.
 takeBits64P :: Integral a => a -> PadsParser Word64
 takeBits64P b = primPads (S.takeBits64 (fromInt b))
 
+-- | Convert between number types by way of 'Integer'.
 fromInt :: (Integral a1, Num a) => a1 -> a
 fromInt n = fromInteger $ toInteger n
 
@@ -476,29 +514,41 @@ takeHeadP = primPads S.takeHead
 takeHeadStrP :: String -> PadsParser Bool
 takeHeadStrP str = primPads (S.takeHeadStr str)
 
--- Return string is junk before found string
+-- | Take everything up to and including the given string. The result is the
+-- junk before it, or 'Nothing' if the string was not found.
 scanStrP :: String -> PadsParser (Maybe String)
 scanStrP str = primPads (S.scanStr str)
 
 
+-- | Take the text at the front of the input that matches the expression. See
+-- 'S.regexMatch'.
 regexMatchP ::RE -> PadsParser (Maybe String)
 regexMatchP re = primPads (S.regexMatch re)
 
+-- | Take the text before the first match of the expression. See 'S.regexStop'.
 regexStopP :: RE -> PadsParser (Maybe String)
 regexStopP re = primPads (S.regexStop re)
 
+-- | Take everything up to and including the given character. If it is not
+-- found, take the rest of the record and return 'False'.
 scanP :: Char -> PadsParser Bool
 scanP c = primPads (\s -> let (f,r,e) = S.scanTo c s in (f,r))
 
+-- | Take all the input that is left, as a 'String'.
 getAllP :: PadsParser String
 getAllP = primPads S.drainSource
 
+-- | Take all the input that is left, as bytes.
 getAllBinP :: PadsParser S.RawStream
 getAllBinP = primPads S.rawSource
 
+-- | Take the rest of the record, starting at the current bit. See
+-- 'S.drainSourceNB'.
 drainSourceNBP :: PadsParser String
 drainSourceNBP = primPads S.drainSourceNB
 
+-- | Take the longest run of characters in this record that satisfy the
+-- predicate.
 satisfy p = primPads loop
  where loop s = if S.isEOF s || S.isEOR s then ([],s) else
           let c = S.head s in
@@ -508,9 +558,12 @@ satisfy p = primPads loop
           else
             ([],s)
 
+-- | Like 'satisfy', but starting at the current bit. See 'S.satisfyNB'.
 satisfyNBP :: (Char -> Bool) -> (PadsParser String)
 satisfyNBP p = primPads (S.satisfyNB p)
 
+-- | The number with the given decimal digits, negated if the first argument is
+-- 'True'.
 digitListToInt :: Bool -> [Char] -> Int
 digitListToInt isNeg digits = if isNeg then negate raw else raw
   where
@@ -518,6 +571,7 @@ digitListToInt isNeg digits = if isNeg then negate raw else raw
 
 -------------------------------------------------------------------------------
 
+-- | Start a record. See 'S.srcLineBegin'.
 doLineBegin :: PadsParser ((), Base_md)
 doLineBegin = do
   rbegErr <- primPads S.srcLineBegin
@@ -526,6 +580,7 @@ doLineBegin = do
     Just err -> returnError () (LineError err)
 
 
+-- | End the record and move to the next one. An error at the end of the input.
 doLineEnd :: PadsParser ((), Base_md)
 doLineEnd = do
   rendErr <- primPads S.srcLineEnd

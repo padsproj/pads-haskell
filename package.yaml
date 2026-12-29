@@ -1,5 +1,5 @@
 name:                pads-haskell
-version:             0.1.0.0
+version:             0.2.0.0
 github:              "padsproj/pads-haskell"
 license:             MIT
 author:              "Kathleen Fisher and John Launchbury"
@@ -17,15 +17,10 @@ extra-source-files:
 - examples/data/README
 - examples/data/test_file
 - examples/data/ai.3000
-- examples/data/ai.big
-- examples/data/binary
-- examples/data/a2b.c
-- examples/data/calls10.a
-- examples/data/calls10.b
-- examples/data/genBin.c
-- examples/data/binTest.a
-- examples/data/binTest.b
 - examples/data/maps0
+- examples/data/binary
+- examples/data/binTest.b
+- examples/data/calls10.b
 - Documentation/Info/PADS-Index.txt
 - Documentation/Info/PackagesUsedInPads.txt
 - Documentation/Info/Pads-grammar.tex
@@ -33,6 +28,7 @@ extra-source-files:
 # Metadata used when publishing your package
 synopsis:            PADS data description language for Haskell.
 category:            Language
+tested-with:         GHC == 9.10.3, GHC == 9.14.2
 
 # To avoid duplicated efforts in documentation and dealing with the
 # complications of embedding Haddock markup inside cabal files, it is
@@ -40,26 +36,22 @@ category:            Language
 description: Please see the README on Github at <https://github.com/padsproj/pads-haskell#readme>
 
 dependencies:
-- base >= 4.7 && < 5
-- bytestring >= 0.10 && < 0.11 # lts-13.25 = 0.10.8.2
-- byteorder >= 1.0.4 && < 1.1 # lts-13.25 = 1.04
-- containers >= 0.5.10 && < 0.7 # lts-13.25 = 0.6.0.1
-- ghc-prim # lts-13.25 = 0.5.3
-- haskell-src-meta >= 0.8 && < 0.9 # lts-13.25 = 0.8.2 Parsing Haskell code inside of a PADS description
-- HUnit >= 1.6 && < 1.8 # lts-13.25 = 1.6.0.0
-- mainland-pretty >= 0.6.1 && < 0.8 # lts-13.25 = 0.7
-- mtl >= 2.2.2 && < 3 # lts-13.25 = 2.2.2
-- mwc-random >= 0.13.6.0 && < 0.15 # lts-13.25 = 0.14.0.0
-  #- old-locale #
+- base >= 4.20 && < 4.23                  # GHC 9.10, 9.12 and 9.14
+- bytestring >= 0.12 && < 0.13
+- byteorder >= 1.0.4 && < 1.1
+- containers >= 0.6.8 && < 0.9
+- haskell-src-meta >= 0.8.13 && < 0.9      # Parsing Haskell code inside of a PADS description
+- HUnit >= 1.6 && < 1.7
+- mainland-pretty >= 0.7.1 && < 0.8
+- mtl >= 2.3.1 && < 2.4
+- mwc-random >= 0.15 && < 0.16
 - parsec >= 3.1.13 && < 3.2
-- random >= 1.1
-- regex-posix >= 0.95.2 && < 0.96
-- syb >= 0.7 && < 0.8 # Data.Generics
-- template-haskell >= 2.14.0.0 && <= 2.15
-- time >= 1.7.0 && < 1.8.1 # UTC and timezone in BaseTypes
-- th-lift >= 0.7.11 && < 0.8 # Language.Haskell.TH.Lift (Lift(..))
-- transformers >= 0.5 && < 0.6
-  #- th-lift >= 0.7.8 && < 0.7.9 # deriveLift
+- random >= 1.2 && < 1.4
+- regex-posix >= 0.96 && < 0.97
+- syb >= 0.7 && < 0.8                      # Data.Generics
+- template-haskell >= 2.22 && < 2.25
+- time >= 1.12 && < 1.16                   # UTC and timezone in BaseTypes
+- transformers >= 0.6 && < 0.7
 
 library:
   source-dirs:
@@ -101,12 +93,10 @@ tests:
     - -with-rtsopts=-N
     dependencies:
     - pads-haskell
-    - test-framework >= 0.8.2
-    - test-framework-hunit >= 0.3.0
-    - test-framework-quickcheck2 >= 0.3.0
-    - QuickCheck >= 2.10.1
-    - mtl >= 2.2.2
-    - random >= 1.1
+    - test-framework >= 0.8.2 && < 0.9
+    - test-framework-hunit >= 0.3.0 && < 0.4
+    - test-framework-quickcheck2 >= 0.3.0 && < 0.4
+    - QuickCheck >= 2.14 && < 2.20
 
   # Add more examples like this one if you want to run tests separately from
   # examples/Main.hs: (should your module be named something other than Main,

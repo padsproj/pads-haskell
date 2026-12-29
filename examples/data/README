@@ -1,5 +1,8 @@
 This directory contains data for example programs.
 
+The Hackage package holds only the files its tests read: test_file, ai.3000,
+maps0, binary, binTest.b and calls10.b. The others are in the git repository.
+
 For Examples/First.hs
   Examples/data/test_file
 

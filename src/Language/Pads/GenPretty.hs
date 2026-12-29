@@ -34,12 +34,18 @@ import Data.Int
 import Data.Time
 import Debug.Trace as D
 
+-- | Call 'ppr' on an expression.
 pprE argE = AppE (VarE 'ppr) argE
+-- | A list expression that calls 'ppr' on each of the expressions.
 pprListEs argEs = ListE (map pprE argEs)
+-- | Call 'pprCon1' on an expression.
 pprCon1E argE = AppE (VarE 'pprCon1) argE
+-- | Call 'pprCon2' on an expression.
 pprCon2E argE = AppE (VarE 'pprCon2) argE
 
+-- | Pretty print a 'BuildContainer1' container as a list.
 pprCon1 arg = ppr (toList1 arg)
+-- | Pretty print a 'BuildContainer2' container as a list.
 pprCon2 arg = ppr (toList2 arg)
 
 -- | Get all the names of types referenced within the given 'TH.Type'
@@ -105,6 +111,7 @@ baseTypeNames = S.fromList [ ''Int, ''Char, ''Digit, ''Text, ''String, ''StringF
 mkPrettyInstance :: TH.Name -> Q [TH.Dec]
 mkPrettyInstance ty_name = mkPrettyInstance' (S.singleton ty_name) baseTypeNames []
 
+-- | Makes no declarations; prints a trace message at compile time. For debugging.
 mkMe :: TH.Name -> Q [TH.Dec]
 mkMe n = do
   D.traceM "HELLOOOOOOOOOO"
@@ -135,7 +142,7 @@ mkPrettyInstance' worklist done decls =
                      ; (itemsE,itemsP) <- doGenPE "list"
                      ; let mapE  = AppE (AppE (VarE 'map) (VarE 'ppr)) itemsE
                      ; let bodyE = AppE (AppE (VarE 'namedlist_ppr) (nameToStrLit ty_name)) mapE
-                     ; let argP = ConP (mkName tyBaseName) [itemsP]
+                     ; let argP = ConP (mkName tyBaseName) [] [itemsP]
                      ; let clause = Clause [argP] (NormalB bodyE) []
                      ; return (nestedTyNames, [instD, FunD specificPprName [clause]])
                      }
@@ -165,7 +172,7 @@ mkPrettyInstance' worklist done decls =
                      ; let (len, tys) = tupleTyToListofTys ty
                      ; (exps, pats) <- doGenPEs len "tuple"
                      ; let bodyE = AppE (AppE (VarE 'namedtuple_ppr) (LitE (StringL tyBaseName)))  (pprListEs exps)
-                     ; let argP = ConP (mkName tyBaseName) [TupP pats]
+                     ; let argP = ConP (mkName tyBaseName) [] [mkTupP pats]
                      ; let clause = Clause [argP] (NormalB bodyE) []
                      ; return (nestedTyNames, [instD, FunD specificPprName [clause]])
                      }
@@ -256,6 +263,7 @@ mkField (field_name, _, ty) = do
   fieldE <- [| field_ppr $(return $ nameToStrLit field_name) $(return $ pprE expE) |]
   return ((field_name, pat), fieldE)
 
+-- | The text of a name, as a string expression.
 nameToStrLit name = LitE (StringL (nameBase name))
 
 -- instance Pretty a => Pretty (PMaybe a) where

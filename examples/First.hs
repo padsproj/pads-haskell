@@ -429,6 +429,41 @@ result_digitListTermSepB = digitListTermSep_parseS input_digitListTermSepB
 expect_digitListTermSepB = ([1,2,3,4,5],1,"hello")
 test_digitListTermSepB =   mkTestCase "digitListTermSepB" expect_digitListTermSepB result_digitListTermSepB
 
+-- The end of the file is not the terminator ';': one error for the list (#10).
+result_digitListTermSepEOF = digitListTermSep_parseS "1|2|3"
+expect_digitListTermSepEOF = ([1,2,3],1,"")
+test_digitListTermSepEOF = mkTestCase "digitListTermSepEOF" expect_digitListTermSepEOF result_digitListTermSepEOF
+
+result_digitListTermSepEmpty = digitListTermSep_parseS ""
+expect_digitListTermSepEmpty = ([],1,"")
+test_digitListTermSepEmpty = mkTestCase "digitListTermSepEmpty" expect_digitListTermSepEmpty result_digitListTermSepEmpty
+
+-- Two errors: the extra 'x', and the missing terminator.
+result_digitListTermSepJunkEOF = digitListTermSep_parseS "1|2x"
+expect_digitListTermSepJunkEOF = ([1,2],2,"")
+test_digitListTermSepJunkEOF = mkTestCase "digitListTermSepJunkEOF" expect_digitListTermSepJunkEOF result_digitListTermSepJunkEOF
+
+-- Clean: here the terminator is the end of the file, and an empty list is fine.
+[pads| type DigitListEOFSep = [Digit | '|' ] terminator EOF |]
+result_digitListEOFSep = digitListEOFSep_parseS "1|2|3"
+expect_digitListEOFSep = ([1,2,3],0,"")
+test_digitListEOFSep = mkTestCase "digitListEOFSep" expect_digitListEOFSep result_digitListEOFSep
+
+result_digitListEOFSepEmpty = digitListEOFSep_parseS ""
+expect_digitListEOFSepEmpty = ([],0,"")
+test_digitListEOFSepEmpty = mkTestCase "digitListEOFSepEmpty" expect_digitListEOFSepEmpty result_digitListEOFSepEmpty
+
+-- One error: the record ends before the terminator. This used to go on forever.
+result_digitListTermSepEOR = digitListTermSep_parseS "1|2\n3;"
+expect_digitListTermSepEOR = ([1,2],1,"\n3;")
+test_digitListTermSepEOR = mkTestCase "digitListTermSepEOR" expect_digitListTermSepEOR result_digitListTermSepEOR
+
+-- Clean: the elements themselves go on to the next record.
+[pads| type DigitLinesSep = [(EOR, Digit) | ',' ] terminator ';' |]
+result_digitLinesSep = digitLinesSep_parseS "\n1,\n2;"
+expect_digitLinesSep = ([1,2],0,"")
+test_digitLinesSep = mkTestCase "digitLinesSep" expect_digitLinesSep result_digitLinesSep
+
 [pads| type TryTest = (Try Char, StringFW 3) |]
 input_tryTest = "abc123"
 result_tryTest = tryTest_parseS input_tryTest
@@ -937,6 +972,13 @@ tests = [ TestLabel "MyChar"  myChar_test
         , TestLabel "List" test_digitListTermB
         , TestLabel "List" test_digitListTermSepG
         , TestLabel "List" test_digitListTermSepB
+        , TestLabel "List" test_digitListTermSepEOF
+        , TestLabel "List" test_digitListTermSepEmpty
+        , TestLabel "List" test_digitListTermSepJunkEOF
+        , TestLabel "List" test_digitListEOFSep
+        , TestLabel "List" test_digitListEOFSepEmpty
+        , TestLabel "List" test_digitListTermSepEOR
+        , TestLabel "List" test_digitLinesSep
         , TestLabel "Try"  test_tryTest
         , TestLabel "Try"  test_tryTestDG
         , TestLabel "Try"  test_tryTestDB

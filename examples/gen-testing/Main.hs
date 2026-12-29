@@ -25,7 +25,8 @@ import           Control.Monad
 import           Control.Monad.State as ST
 import           Numeric (showHex, readHex)
 import           Language.Haskell.TH
-import           Language.Haskell.TH.Syntax
+import           Language.Haskell.TH.Syntax hiding (Bytes)
+import           System.Exit (exitFailure)
 import           System.IO.Unsafe (unsafePerformIO)
 import           Test.HUnit hiding (test)
 
@@ -987,5 +988,7 @@ tests = TestList [ charTest_name                ~: charTest
 
 test = runTestTT tests
 
-main :: IO Counts
-main = test
+main :: IO ()
+main = do
+  counts <- test
+  when (errors counts + failures counts > 0) exitFailure

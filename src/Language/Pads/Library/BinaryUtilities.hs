@@ -29,20 +29,25 @@ import System.ByteOrder
 -- machine.
 data Endian = SBH | SBL | Native
 
+-- | The first two bytes as a signed number.
 bytesToInt16 :: Endian -> B.ByteString -> Int16
 bytesToInt16 endian = fromIntegral . (bytesToWord16 endian)
 
+-- | A signed number as two bytes.
 int16ToBytes :: Endian -> Int16 -> B.ByteString
 int16ToBytes endian = (word16ToBytes endian) . fromIntegral
 
 
+-- | The first four bytes as a signed number.
 bytesToInt32 :: Endian -> B.ByteString -> Int32
 bytesToInt32 endian = fromIntegral . (bytesToWord32 endian)
 
+-- | A signed number as four bytes.
 int32ToBytes :: Endian -> Int32 -> B.ByteString
 int32ToBytes endian = (word32ToBytes endian) . fromIntegral
 
 
+-- | The first two bytes as an unsigned number.
 bytesToWord16 :: Endian -> B.ByteString -> Word16
 bytesToWord16 endian b =
   let  b0 :: Word16 = fromIntegral (b `B.index` 0)
@@ -57,6 +62,7 @@ bytesToWord16 endian b =
      (Native, LittleEndian)  ->   assembleWord16 (b1, b0)
 
 
+-- | An unsigned number as two bytes.
 word16ToBytes :: Endian -> Word16 -> B.ByteString
 word16ToBytes endian word16 =
   let w0 :: Word8 = fromIntegral (shiftR (word16 .&. 0xFF00)  8)
@@ -70,11 +76,13 @@ word16ToBytes endian word16 =
      (Native, LittleEndian) ->   B.pack [w1,w0]
 
 
+-- | The number with the given bytes, most significant first.
 assembleWord16 :: (Word16, Word16) -> Word16
 assembleWord16 (b0, b1) = shift b0 8 .|. b1
 
 
 
+-- | The first four bytes as an unsigned number.
 bytesToWord32 :: Endian -> B.ByteString -> Word32
 bytesToWord32 endian b =
   let  b0 :: Word32 = fromIntegral (b `B.index` 0)
@@ -91,6 +99,7 @@ bytesToWord32 endian b =
      (Native, LittleEndian)  ->   assembleWord32 (b3, b2, b1, b0)
 
 
+-- | An unsigned number as four bytes.
 word32ToBytes :: Endian -> Word32 -> B.ByteString
 word32ToBytes endian word32 =
   let w0 :: Word8 = fromIntegral (shiftR (word32 .&. 0xFF000000) 24)
@@ -106,6 +115,7 @@ word32ToBytes endian word32 =
      (Native, LittleEndian) ->   B.pack [w3,w2,w1,w0]
 
 
+-- | The number with the given bytes, most significant first.
 assembleWord32 :: (Word32, Word32, Word32, Word32) -> Word32
 assembleWord32 (b0, b1, b2, b3) =
   shift b0 24 .|. shift b1 16 .|. shift b2 8 .|. b3

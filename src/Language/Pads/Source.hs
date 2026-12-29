@@ -26,6 +26,8 @@ import Data.Char
 import Data.Bits (shiftR, shiftL, (.&.))
 import qualified Data.ByteString.Char8 as Char8
 
+-- | The raw input. Other modules use this name rather than 'B.ByteString'
+-- itself.
 type RawStream = B.ByteString   -- This is the type that should be used in other files!!!
 
 {-| Input source abstraction -}
@@ -102,9 +104,11 @@ incOffsetBy l@Loc{byteOffset} n = l { byteOffset = byteOffset + fromIntegral n }
 decOffset :: Loc -> Loc
 decOffset l@Loc{byteOffset} = l { byteOffset = byteOffset - 1 }
 
+-- | The current location in the input.
 getSrcLoc :: Source -> Loc
 getSrcLoc = loc
 
+-- | The record discipline in force.
 getRecordDiscipline :: Source -> RecordDiscipline
 getRecordDiscipline = disc
 
@@ -170,7 +174,7 @@ padsSourceFromByteStringWithDisc d bs =
 
 -- | Whether or not the 'Source' has consumed all available input
 isEOF :: Source -> Bool
-isEOF (s @ Source{current, rest, eorAtEOF, ..}) = B.null current && B.null rest && not eorAtEOF
+isEOF (s@Source{current, rest, eorAtEOF, ..}) = B.null current && B.null rest && not eorAtEOF
 
 -- | Whether or not the 'Source' has consumed all input in the current record
 isEOR :: Source -> Bool
@@ -180,17 +184,23 @@ isEOR = B.null . current
 -- * Record Manipulating Functions
 {- Called when current is empty to get the next record, where the disc field defines what constitutes a record.
    NOOP when isEOF is already true. -}
+-- | Move to the next record, as the record discipline defines it. Called when
+-- the current record is used up. Does nothing at the end of the input.
 getNextRecord :: Source -> Source
-getNextRecord (s @ Source {current, rest, loc, bit, disc, eorAtEOF}) =
+getNextRecord (s@Source {current, rest, loc, bit, disc, eorAtEOF}) =
       if isEOF s then s
       else if eorAtEOF || B.null rest then
             (Source {current = B.empty, rest = B.empty, loc = incRecordNumber loc, bit = zeroBit, disc, eorAtEOF = False})
       else  (Source {current = nextLine, rest=residual, loc = incRecordNumber loc, bit = zeroBit, disc, eorAtEOF = eorAtEOF'}) --TODO: is this bit positioning sound?
         where (nextLine, residual, eorAtEOF') = breakUsingDisc rest disc
 
+-- | Start a record. Never fails and changes nothing; the counterpart of
+-- 'srcLineEnd'.
 srcLineBegin :: Source -> (Maybe String, Source)
 srcLineBegin s = (Nothing, s)
 
+-- | End the current record and move to the next one. At the end of the input
+-- the result is an error message, and the source is unchanged.
 srcLineEnd :: Source -> (Maybe String, Source)
 srcLineEnd s = if isEOF s
      then (Just "Found EOF when looking for EOR", s)
@@ -198,6 +208,9 @@ srcLineEnd s = if isEOF s
 
 {- External code should not set discipline to NoDiscipline; that is an internal state only to
    mark state between two legal external disciplines. -}
+-- | Change the record discipline: the current record goes back to the input,
+-- which is then split again by the new discipline. Do not pass
+-- 'NoDiscipline'; it only marks the state between two disciplines.
 setRecordDiscipline :: RecordDiscipline -> Source -> ((),Source)
 setRecordDiscipline r s =
   let s'   = unputCurrentLine s
@@ -208,8 +221,10 @@ setRecordDiscipline r s =
    Resulting source will be in NoDiscipline state.
    Noop if called at EOF.
 -}
+-- | Put the current record back in front of the rest of the input. The result
+-- has the discipline 'NoDiscipline'. Does nothing at the end of the input.
 unputCurrentLine :: Source -> Source
-unputCurrentLine (s @ Source {current, rest, loc, disc, eorAtEOF}) =
+unputCurrentLine (s@Source {current, rest, loc, disc, eorAtEOF}) =
       if isEOF s then s
       else case disc of
         Single n -> let rest' = if B.null rest
@@ -231,6 +246,8 @@ unputCurrentLine (s @ Source {current, rest, loc, disc, eorAtEOF}) =
         NoDiscipline -> s
 
 
+-- | Split off the first record. The result is the record, the input after its
+-- separator, and whether the input ended with that separator.
 breakUsingDisc :: B.ByteString -> RecordDiscipline -> (B.ByteString, B.ByteString, Bool)
 breakUsingDisc bs rd = case rd of
   Single n -> let (nextLine, raw_residual) = B.break (\c->c == n) bs
@@ -252,42 +269,60 @@ breakUsingDisc bs rd = case rd of
 padsSourceToString :: Source -> String
 padsSourceToString = (map word8ToChr) . B.unpack . padsSourceToByteString
 
+-- | All the input that is left, as a 'B.ByteString'.
 padsSourceToByteString :: Source -> B.ByteString
 padsSourceToByteString = rest . unputCurrentLine
 
+-- | Take all the input that is left, as a 'String'.
 drainSource :: Source -> (String, Source)
 drainSource s = (padsSourceToString s, emptySource)
 
+-- | Take what is left of the current record, starting at the current bit,
+-- which need not be the first bit of a byte. The source is empty afterwards.
 drainSourceNB :: Source -> (String, Source)
-drainSourceNB (s @ Source{current,loc, ..}) =
+drainSourceNB (s@Source{current,loc, ..}) =
     let len = (B.length current) - (if bit == zeroBit then 0 else 1)
         (bs, s') = takeBits (len * 8) s
     in (map word8ToChr (numToWord8s bs []), emptySource)
 
 
 {- XXX: Change call site to use no record discipline; then this call should just became an instance of drainSource -}
+-- | Take all the input that is left, as a 'B.ByteString'.
 rawSource :: Source -> (B.ByteString, Source)
 rawSource s = (padsSourceToByteString s, emptySource)
 
 {- Return the rest of the current record as a string -}
+-- | The rest of the current record.
 restRec :: Source -> String
 restRec = byteStringToStr . current
 
 -------------------------------------------------------------------------------
 -- * Operations within a single record
+
+-- | The next character of the current record, or a NUL character if the
+-- record is used up.
 head :: Source -> Char
 head = word8ToChr . headOrZero . current
 
+-- | The first byte, or a zero byte if there is none.
 headOrZero s = if B.null s then chrToWord8 '\0' else B.head s
 
+-- | The next character of the current record, without taking it.
 peekHeadM :: Source -> (Maybe Char, Source)
-peekHeadM (s @ Source{current,loc, ..}) =
+peekHeadM (s@Source{current,loc, ..}) =
   if B.null current then (Nothing, s) else (Just (Language.Pads.Source.head s), s)
 
+-- | Take the next character. The current record must not be empty; see
+-- 'takeHeadM'.
 takeHead :: Source -> (Char, Source)
-takeHead (s @ Source{current,loc, ..}) =
+takeHead (s@Source{current,loc, ..}) =
     (word8ToChr $ B.head current, s{current = B.tail current, loc = incOffset loc})
 
+-- | @partitionBS bs i n@ splits off the bytes that hold the next @n@ bits,
+-- where @i@ is the index of the current bit in the first byte (7 is the most
+-- significant). If the last of these bytes is only partly used it is also
+-- the first byte of the second part, and the third part of the result is
+-- 'True'.
 partitionBS :: Integral a => B.ByteString -> a -> a -> (B.ByteString, B.ByteString, Bool)
 partitionBS bS bitIndex bits =
     let part b bs = if bs > b + 1 then 1 + part zeroBit (bs - (b + 1)) else 1
@@ -297,11 +332,14 @@ partitionBS bS bitIndex bits =
         tl = B.drop (B.length hd - if not byteAlign then 1 else 0) bS
     in  (hd, tl, withinByte || not byteAlign)
 
+-- | Folding step that turns bytes into a number, last byte first. The second
+-- part of the pair counts the bytes seen.
 accumulate :: Integral a => a -> (a, Int) -> (a, Int)
 accumulate byte (num, pow) = ((byte * (256 ^ pow)) + num, pow + 1)
 
+-- | Take up to 8 bits, most significant bit first.
 takeBits8 :: Integral a => a -> Source -> (Word8, Source)
-takeBits8 b (s @ Source{current,loc,bit, ..}) =
+takeBits8 b (s@Source{current,loc,bit, ..}) =
     let (hd, tl, partial) = partitionBS current bit (fromIntegral b)
         bS    = map (\x -> fromIntegral x :: Word16) (B.unpack $ B.take 2 hd)
         bytes = fst $ foldr accumulate (0,0) bS
@@ -311,8 +349,9 @@ takeBits8 b (s @ Source{current,loc,bit, ..}) =
                  loc = incOffsetBy loc (B.length hd - if partial then 1 else 0),
                  bit = (zeroBit - (((zeroBit - bit) + (fromIntegral b)) `mod` 8))})
 
+-- | Take up to 16 bits, most significant bit first.
 takeBits16 :: Integral a => a -> Source -> (Word16, Source)
-takeBits16 b (s @ Source{current,loc,bit, ..}) =
+takeBits16 b (s@Source{current,loc,bit, ..}) =
     let (hd, tl, partial) = partitionBS current bit (fromIntegral b)
         bS    = map (\x -> fromIntegral x :: Word32) (B.unpack $ B.take 3 hd)
         bytes = fst $ foldr accumulate (0,0) bS
@@ -322,8 +361,9 @@ takeBits16 b (s @ Source{current,loc,bit, ..}) =
                  loc = incOffsetBy loc (B.length hd - if partial then 1 else 0),
                  bit = (zeroBit - (((zeroBit - bit) + (fromIntegral b)) `mod` 8))})
 
+-- | Take up to 32 bits, most significant bit first.
 takeBits32 :: Integral a => a -> Source -> (Word32, Source)
-takeBits32 b (s @ Source{current,loc,bit, ..}) =
+takeBits32 b (s@Source{current,loc,bit, ..}) =
     let (hd, tl, partial) = partitionBS current bit (fromIntegral b)
         bS    = map (\x -> fromIntegral x :: Word64) (B.unpack $ B.take 5 hd)
         bytes = fst $ foldr accumulate (0,0) bS
@@ -333,17 +373,21 @@ takeBits32 b (s @ Source{current,loc,bit, ..}) =
                  loc = incOffsetBy loc (B.length hd - if partial then 1 else 0),
                  bit = zeroBit - (((zeroBit - bit) + (fromIntegral b)) `mod` 8)})
 
+-- | Take up to 64 bits, most significant bit first.
 takeBits64 :: Integral a => a -> Source -> (Word64, Source)
 takeBits64 b s = let (bits, s') = takeBits b s
                  in (fromIntegral bits, s')
 
+-- | The binary digits of a number, written as a decimal number: @tobinary 5 ==
+-- 101@. For debugging.
 tobinary :: Integer -> Integer
 tobinary x
     | (div x 2) == 0 = x
     | otherwise = (mod x 2) + (10 * (tobinary $ div x 2))
 
+-- | Take any number of bits, most significant bit first.
 takeBits :: Integral a => a -> Source -> (Integer, Source)
-takeBits b (s @ Source{current,loc,bit, ..}) =
+takeBits b (s@Source{current,loc,bit, ..}) =
     let (hd, tl, partial) = partitionBS current bit (fromIntegral b)
         bS    = map fromIntegral (B.unpack hd)
         bytes = fst $ foldr accumulate (0,0) bS
@@ -354,8 +398,9 @@ takeBits b (s @ Source{current,loc,bit, ..}) =
                  loc = incOffsetBy loc (B.length hd - if partial then 1 else 0),
                  bit = zeroBit - (((zeroBit - bit) + (fromIntegral b)) `mod` 8)})
 
+-- | Take the next character of the current record, if there is one.
 takeHeadM :: Source -> (Maybe Char, Source)
-takeHeadM (s @ Source{current,loc, ..}) =
+takeHeadM (s@Source{current,loc, ..}) =
   if B.null current then (Nothing, s)
   else (Just $ word8ToChr $ B.head current, s{current = B.tail current, loc = incOffset loc})
 
@@ -372,6 +417,8 @@ takeHeadStr str s =
       else (False, s)
 
 
+-- | Take the given string from the front of the current record. 'Nothing' if
+-- the record does not start with it.
 matchString :: String -> Source -> Maybe(String, Source)
 matchString str s =
    let pstr = strToByteString str
@@ -381,6 +428,8 @@ matchString str s =
       else Nothing
 
 
+-- | Split the second string just before the first place where the first string
+-- occurs. The second part is empty if it does not occur.
 breakSubstring :: B.ByteString -- ^ String to search for
                -> B.ByteString -- ^ String to search in
                -> (B.ByteString,B.ByteString) -- ^ Head and tail of string broken at substring
@@ -403,7 +452,7 @@ breakSubstring pat src = search 0 src
     first character in the source and we consumed / removed (junk:str).
 -}
 scanStr :: String -> Source -> (Maybe String, Source)
-scanStr str (s @ Source{current,loc, ..}) =
+scanStr str (s@Source{current,loc, ..}) =
   let pat = strToByteString str
       (before,after) = breakSubstring pat current
   in if B.null after then (Nothing, s)
@@ -412,14 +461,18 @@ scanStr str (s @ Source{current,loc, ..}) =
               s{current = B.drop len after, loc = incOffsetBy loc len})
 
 
+-- | Take everything up to and including the given string and return what came
+-- before it. 'Nothing' if it does not occur in the current record.
 scanString :: String -> Source -> Maybe (String, Source)
-scanString str (s @ Source{current,loc, ..}) =
+scanString str (s@Source{current,loc, ..}) =
   let pat = strToByteString str
       (before,after) = breakSubstring pat current
   in if B.null after then Nothing
      else let len = B.length pat
           in Just (byteStringToStr before, s{current= B.drop len after, loc = incOffsetBy loc len})
 
+-- | Take the longest run of characters that satisfy the predicate, starting at
+-- the current bit, which need not be the first bit of a byte.
 satisfyNB :: (Char -> Bool) -> Source -> (String, Source)
 satisfyNB p s =
     let (c, s') = takeBits8 8 s
@@ -428,23 +481,29 @@ satisfyNB p s =
         then (c' : (fst $ satisfyNB p s'), snd $ satisfyNB p s')
         else ([], s)
 
+-- | Take up to the given number of bytes from the current record.
 takeBytes :: Int -> Source -> (B.ByteString, Source)
-takeBytes n (s @ Source{current,loc, ..}) =
+takeBytes n (s@Source{current,loc, ..}) =
      let (head, tail) = B.splitAt n current
          incOffset    = B.length head
      in (head, s{current= tail, loc = incOffsetBy loc incOffset})
 
+-- | Take bytes starting at the current bit, which need not be the first bit of
+-- a byte.
 takeBytesNB :: Int -> Source -> (B.ByteString, Source)
 takeBytesNB n s =
     let (bits, s') = takeBits (n * 8) s
         numToBS x = B.pack $ numToWord8s x []
     in (numToBS bits, s')
 
+-- | The base-256 digits of a number, most significant first, put in front of
+-- the given list.
 numToWord8s :: Integral a => a -> [Word8] -> [Word8]
 numToWord8s x accum
     | x < 256   = fromIntegral x : accum
     | otherwise = numToWord8s (x `div` 256) (fromIntegral (x `mod` 256) : accum)
 
+-- | Take up to the given number of characters from the current record.
 take :: Int -> Source -> (String, Source)
 take n s = let (bs, s') = takeBytes n s
            in (byteStringToStr bs, s')
@@ -452,7 +511,7 @@ take n s = let (bs, s') = takeBytes n s
 -- | Match the beginning of the source input with a regex, returning a tuple of
 -- the matched string and the modified source with that string removed.
 regexMatch :: RE -> Source -> (Maybe String, Source)
-regexMatch (RE re_str_raw) (s @ Source{current,loc,..}) =
+regexMatch (RE re_str_raw) (s@Source{current,loc,..}) =
      let (before, match, after) = current TRP.=~ (strToByteString('^' : re_str_raw))
      in if not (B.null before) then (Nothing, s)   -- only looking for matches at the beginning of the string
         else  (Just (byteStringToStr match), s{current=after, loc=incOffsetBy loc (fromIntegral (B.length match))})
@@ -464,7 +523,7 @@ regexMatch (REd re_str_raw def ) s = regexMatch (RE re_str_raw) s
 -- * If there's a match, return the string before the match and remove *just*
 -- the string before from the source input.
 regexStop :: RE -> Source -> (Maybe String, Source)
-regexStop (RE re_str_raw) (s @ Source{current,loc,..}) =
+regexStop (RE re_str_raw) (s@Source{current,loc,..}) =
      let packed = strToByteString re_str_raw
          (before, match, after) = current TRP.=~ packed      -- Is there a way to test this result matches w/o duplicating match?
          isMatch = current TRP.=~ packed
@@ -478,20 +537,20 @@ regexStop (REd re_str_raw def) s = regexStop (RE re_str_raw) s
 
 -- | Remove and return the longest prefix of the source input satisfying the
 -- given predicate.
-span p (s @ Source{current,loc,..}) =
+span p (s@Source{current,loc,..}) =
      let (head, tail) = B.span p current
          incOffset    = B.length head
      in (B.unpack head, s{current=tail, loc = incOffsetBy loc incOffset})
 
 -- | Same as 'span' but for predicates over type 'Char'.
 whileS :: (Char -> Bool) -> Source -> Maybe (String,Source)
-whileS p (s @ Source{current,loc,..}) =
+whileS p (s@Source{current,loc,..}) =
      let (head, tail) = B.span (p . word8ToChr) current
          incOffset    = B.length head
      in Just (byteStringToStr head, s{current=tail, loc=incOffsetBy loc incOffset})
 
 -- | Remove the first byte of the input source.
-tail  (s @ Source{current,loc,..}) =
+tail  (s@Source{current,loc,..}) =
        (s{current=B.tail current,loc=incOffset loc})
 
 -- | Scan the input source until we find the given character. If we don't find
@@ -501,7 +560,7 @@ tail  (s @ Source{current,loc,..}) =
 -- returned tuple indicates the region in the input that got scanned and removed
 -- by this function (whether or not we failed to find the character).
 scanTo :: Char -> Source -> (Bool, Source, Span)
-scanTo chr (src @ Source{current,loc, ..}) =
+scanTo chr (src@Source{current,loc, ..}) =
      let begin = getSrcLoc src
          (skipped, residual) = B.break (\c->c== (chrToWord8 chr)) current
          (found,remaining,incAmount) =
@@ -515,6 +574,8 @@ scanTo chr (src @ Source{current,loc, ..}) =
           Span   {begin, end=Just endErrLoc})
 
 
+-- | Use a function in the style of 'reads' on the current record. The first of
+-- its results counts; an empty list means failure.
 lift :: (String -> [(a, String)]) -> (Source -> (Maybe a, Source))
 lift f s = case f (byteStringToStr $ current s) of
   [] -> (Nothing, s)
@@ -522,33 +583,43 @@ lift f s = case f (byteStringToStr $ current s) of
 
 {- Helper routines -}
 
+-- | Whether two sources have the same current record.
 eqCurrent :: Source -> Source -> Bool
 eqCurrent s s'= current s == current s'
 
+-- | The byte for a character. The character must be below 256.
 chrToWord8 :: Char -> Word8
 chrToWord8 c = toEnum $ fromEnum c
 
+-- | 'chrToWord8' for every character of a string.
 strToWord8s :: String -> [Word8]
 strToWord8s = map chrToWord8
 
+-- | The character with the given code.
 word8ToChr :: Word8 -> Char
 word8ToChr = toEnum . fromEnum
 
+-- | 'word8ToChr' for every byte of a list.
 word8sToStr :: [Word8] -> String
 word8sToStr = map word8ToChr
 
+-- | The bytes as a 'String', one character for each byte.
 byteStringToStr :: B.ByteString -> String
 byteStringToStr = word8sToStr . B.unpack
 
+-- | The string as bytes, one for each character. Characters above 255 are cut
+-- to 8 bits.
 strToByteString :: String -> B.ByteString
 --strToByteString = B.pack . strToWord8s
 strToByteString = Char8.pack
 
 
 
+-- | A span that starts at the given location and has no end.
 locToSpan :: Loc -> Span
 locToSpan loc = Span { begin = loc, end = Nothing }
 
+-- | The span between two locations.
 locsToSpan :: Loc -> Loc -> Span
 locsToSpan b e = Span {begin = b, end = Just e}
 

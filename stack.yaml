@@ -1,13 +1,5 @@
-flags: {}
-extra-package-dbs: []
 packages:
 - '.'
-extra-deps:
-#- containers-0.5.11.0
-#- mainland-pretty-0.6.2
-#- mwc-random-0.13.6.0
 
-#resolver: lts-11.3
-#resolver: nightly-2019-04-08
-resolver: lts-13.25
-
+# GHC 9.10.3. To build with GHC 9.14, use cabal.
+resolver: lts-24.68

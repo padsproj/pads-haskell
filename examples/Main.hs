@@ -71,6 +71,7 @@ testBinary =
 main :: IO ()
 main = defaultMainWithOpts
   [ testCase "First"   testFirst
+  , testCase "Binary"  testBinary
   , testProperty "AI"  testAI
   , testCase "proc maps file 0" (procMaps "examples/data/maps0")
   ] mempty

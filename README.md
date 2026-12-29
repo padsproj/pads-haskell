@@ -13,24 +13,13 @@ For more information about the project, see the pads website
 
 # Building
 
-`pads-haskell` currently requires GHC 8.6.5 and stack resolver lts-13.25.
-
-## Setup
-
-To generate an appropriate [Stack][1] configuration file and install an
-appropriate GHC tool chain:
-
-```bash
-$ stack solver    # Updates stack.yaml if necessary
-$ stack setup     # Installs ghc in a sandbox for you
-```
-
-## Build
-
-To build `pads-haskell`:
+`pads-haskell` is tested with GHC 9.10.3 and GHC 9.14.2. `stack.yaml` uses the
+Stackage long-term snapshot for GHC 9.10. With cabal you choose the compiler.
 
 ```bash
 $ stack build
+# or, with the ghc on your PATH:
+$ cabal build
 ```
 
 # Testing
@@ -38,6 +27,7 @@ $ stack build
 To run the automated testing infrastructure:
 
 ```bash
+$ stack test      # or: cabal test
 $ stack test :examples --ghc-options="-ddump-splices"
 # Followed by this if you want to see the dumped splice files:
 $ find . -name *.dump-splices
@@ -50,8 +40,8 @@ $ stack repl
 λ> :l Examples.First
 ...
 λ> test
-Cases: 89  Tried: 89  Errors: 0  Failures: 0
-Counts {cases = 89, tried = 89, errors = 0, failures = 0}
+Cases: 119  Tried: 119  Errors: 0  Failures: 0
+Counts {cases = 119, tried = 119, errors = 0, failures = 0}
 (0.11 secs, 0 bytes)
 ```
 
